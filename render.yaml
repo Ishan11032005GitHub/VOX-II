@@ -3,15 +3,12 @@ services:
     name: vox-ii
     runtime: node
     region: singapore
-    # A persistent disk keeps the company settings and dataset across deploys (needs a paid instance).
-    plan: starter
+    # Free plan for now: settings and the dataset reset on each deploy, and the service sleeps when idle.
+    # For production switch to `plan: starter` and add back the disk below (mountPath /var/data, DATA_DIR=/var/data).
+    plan: free
     buildCommand: npm ci && npm run build
     startCommand: npm --workspace server start
     healthCheckPath: /api/health
-    disk:
-      name: vox-data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
       - key: NODE_VERSION
         value: "22"
@@ -20,8 +17,6 @@ services:
         sync: false
       - key: ADMIN_TOKEN
         generateValue: true
-      - key: DATA_DIR
-        value: /var/data
       - key: TRUST_PROXY
         value: "true"
       # PUBLIC_URL defaults to Render's own URL. Add TWILIO_AUTH_TOKEN and TWILIO_PHONE_NUMBER
