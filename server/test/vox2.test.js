@@ -57,7 +57,7 @@ test("Twilio signature matches Twilio's documented example", () => {
 test("company context: purpose, dataset tool, phone variant without browser tools", () => {
   const web = buildSessionConfig("Sulafat", { companyName: "Jeevan Niti", purpose: "Book consultations.", hasKnowledge: true, knowledge: "Files: a.csv", channel: "web" });
   const text = web.systemInstruction.parts[0].text;
-  assert.match(text, /Your name is Sulafat/); assert.match(text, /Jeevan Niti's voice agent/); assert.match(text, /Book consultations\./);
+  assert.match(text, /Your name is Sulafat/); assert.match(text, /You work for Jeevan Niti/); assert.match(text, /Book consultations\./);
   const names = web.tools[0].functionDeclarations.map((f) => f.name);
   assert.ok(names.includes("search_knowledge") && !names.includes("ask_agent") && !names.includes("choose_agent"));
   const phone = buildSessionConfig("Charon", { channel: "phone", hasKnowledge: true, liveNews: false });

@@ -178,3 +178,36 @@ html:has(.admin),html:has(.admin) body,html:has(.admin) #root{overflow:auto;heig
 .brand > span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .brand{min-width:0}
 @media (max-width:480px){.brand{font-size:17px}.pill{display:none}}
+
+/* ===== Phone-dialer call screen (VOX II) ===== */
+.dial{height:100vh;height:100dvh;max-width:480px;margin:0 auto;display:grid;grid-template-rows:auto 1fr auto;padding:max(14px,env(safe-area-inset-top)) 24px max(28px,env(safe-area-inset-bottom));text-align:center;
+  background:radial-gradient(ellipse 90% 60% at 50% 30%,rgba(90,96,190,.22),transparent 70%)}
+.dial-top{display:flex;justify-content:center}
+.dial-secure{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);letter-spacing:.2px}
+.dial-who{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:0}
+.dial-avatar{--lvl:0;position:relative;width:clamp(120px,32vh,168px);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;margin-bottom:18px}
+.dial-avatar.male{background:linear-gradient(140deg,#4f6fd6,#2f9fbd)}
+.dial-avatar.female{background:linear-gradient(140deg,#a56ce8,#de6f9f)}
+.dial-initial{font-family:Manrope,sans-serif;font-weight:800;font-size:clamp(48px,13vh,72px);color:#fff;text-shadow:0 2px 12px rgba(0,0,0,.2)}
+.dial-ring{position:absolute;inset:0;border-radius:50%;border:2px solid rgba(255,255,255,.18);opacity:0;pointer-events:none}
+.dial-avatar.talking .r1{opacity:1;transform:scale(calc(1.06 + var(--lvl)*.25));transition:transform .08s linear}
+.dial-avatar.talking .r2{opacity:.5;transform:scale(calc(1.14 + var(--lvl)*.45));transition:transform .1s linear}
+.ringing .dial-ring{animation:dialPulse 1.6s ease-out infinite}.ringing .r2{animation-delay:.5s}
+@keyframes dialPulse{0%{opacity:.7;transform:scale(1)}100%{opacity:0;transform:scale(1.45)}}
+.dial-name{margin:0;font-family:Manrope,sans-serif;font-weight:700;font-size:clamp(28px,4.4vh,36px);letter-spacing:-.6px}
+.dial-company{margin:0;font-size:15px;color:#b8bdd2}
+.dial-status{margin:8px 0 0;font-size:16px;color:#e7e9f3;font-variant-numeric:tabular-nums;letter-spacing:.3px}
+.dial-guests{margin:0;font-size:13px;color:var(--muted)}
+.dial-error{margin:8px 0 0;max-width:320px;font-size:13px;color:#ffb3c0}
+.dial-pad{display:flex;flex-direction:column;align-items:center;gap:26px;padding-bottom:8px}
+.dial-row{display:flex;justify-content:center;gap:28px}
+.dial-btn{display:flex;flex-direction:column;align-items:center;gap:8px;border:0;background:none;color:#e7e9f3;font-size:12px}
+.dial-btn span{width:68px;height:68px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.12);transition:background .15s}
+.dial-btn.on span{background:#f2f3f9;color:#141826}
+.dial-btn:disabled{opacity:.4}
+.dial-call,.dial-end{width:76px;height:76px;border-radius:50%;border:0;display:grid;place-items:center;color:#fff;box-shadow:0 10px 30px rgba(0,0,0,.35);transition:transform .12s}
+.dial-call{background:#2fbf71}.dial-end{background:#e5484d}
+.dial-call:active,.dial-end:active{transform:scale(.94)}
+.dial-alt{font-size:13px;color:#b8bdd2;text-decoration:none}
+@media (min-width:700px){.dial{padding-top:28px}}
+@media (prefers-reduced-motion:reduce){.ringing .dial-ring{animation:none}}

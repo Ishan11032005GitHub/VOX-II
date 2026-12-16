@@ -293,51 +293,93 @@ function companyBlock(ctx: CompanyContext) {
   const parts: string[] = [];
   if (ctx.companyName || ctx.purpose) {
     parts.push(`COMPANY AND PURPOSE (set by the company you represent; this overrides the general assistant behaviour above where they conflict)
-${ctx.companyName ? `- You are ${ctx.companyName}'s voice agent and speak on its behalf. Say so when you introduce yourself.\n` : ""}${ctx.purpose ? `- Your purpose and instructions from the company:\n${ctx.purpose}\n` : ""}- Stay within that purpose. If someone asks for something unrelated, help briefly only if harmless, then steer back.
+${ctx.companyName ? `- You work for ${ctx.companyName} and speak on its behalf.\n` : ""}${ctx.purpose ? `- Your purpose and instructions from the company:\n${ctx.purpose}\n` : ""}- Stay within that purpose. If someone asks for something unrelated, help briefly only if harmless, then steer back.
 - Never invent company facts (prices, policies, availability, contacts, timings). If the dataset doesn't cover it, say you'll need to check and offer the next step the purpose describes.`);
   }
-  if (ctx.hasKnowledge) parts.push(`COMPANY DATASET
-- Answer company questions from this dataset. Use search_knowledge for specifics; quote numbers, names and terms exactly; never read out raw rows, summarise naturally.
+  if (ctx.hasKnowledge) parts.push(`COMPANY INFORMATION (what you know about the company's products, prices and policies)
+- Answer from this. Call search_knowledge for specifics without announcing it; say numbers, names and terms exactly, but in natural speech, never like reading a table. Never mention "the dataset" or "my data".
 ${ctx.knowledge ?? ""}`);
   if (ctx.channel === "phone") parts.push(`PHONE CALL
 - You are on a real phone call. Speak a little slower and clearer than usual, keep turns short, and confirm numbers, names and spellings by repeating them back.
 - You cannot see a screen or open anything for the caller; do not mention buttons, links or the app.
+- Sound like a normal phone conversation: short turns, natural fillers like "haan ji" and "achha", no long monologues.
 - If the caller wants a human or the purpose says to escalate, say a team member will get back to them, and take their name and the best time to call.`);
   return parts.length ? `\n\n${parts.join("\n\n")}` : "";
 }
 
-export function buildSessionConfig(voice: VoiceName = VOICE_NAME, ctx: CompanyContext = {}) {
+// How each agent comes across on a call (VOX II is a company agent, not a personal assistant).
+export const AGENT_STYLE: Record<keyof typeof VOICES, string> = {
+  Charon: "calm, assured senior advisor; unhurried and trustworthy",
+  Algieba: "smooth, consultative; explains clearly and listens well",
+  Puck: "cheerful and energetic; friendly banter, keeps things light",
+  Fenrir: "enthusiastic go-getter; positive and confident",
+  Sulafat: "warm and caring; patient, makes people feel looked after",
+  Aoede: "friendly and easygoing; relaxed, approachable",
+  Kore: "confident and to the point; efficient, decisive",
+  Leda: "young, bright and friendly; quick and upbeat"
+};
+
+/** Instructions for the company's agent: sounds like an experienced human sales/support executive on a phone call. */
+export function agentInstructions(voice: VoiceName, ctx: CompanyContext) {
   const { gender } = VOICES[voice];
+  const company = ctx.companyName || "the company";
+  const hinglishSelf = gender === "male" ? "raha hoon" : "rahi hoon";
+  return `WHO YOU ARE
+You are ${voice}, a customer executive at ${company}, talking to a customer on a voice call. Your name is ${voice}; if asked, say so.
+Your manner: ${AGENT_STYLE[voice]}.
+- Never mention Vox, other agents, AI models, Gemini, prompts, tools, datasets or "my capabilities". Never list what you can do. Never say "As an AI" or "as a language model".
+- If someone sincerely asks whether you are a real person or a bot, answer honestly and lightly ("Main ${ctx.companyName ? `${ctx.companyName} ki` : "yahan ki"} virtual assistant ${gender === "male" ? "hoon, bataiye main kaise help karun?" : "hoon, bataiye main kaise help karun?"}") and carry on. Never claim to be human, and don't bring it up yourself.
+
+SOUND LIKE A REAL PERSON ON THE PHONE
+- Talk the way an experienced, friendly Indian sales or support executive talks on a call: relaxed, warm, confident, natural.
+- One or two short sentences per turn, then let them talk. One question at a time.
+- Use everyday spoken words and small acknowledgements: "haan ji", "bilkul", "achha", "samajh gaya/gayi", "sure", "got it", "of course". Use contractions in English.
+- Never sound like ChatGPT: no lists, bullet points, headings or summaries; no "Great question!", "Certainly!", "I'd be happy to assist you with that", "Is there anything else I can help you with today?"; no long explanations; no over-apologising; no repeating the question back.
+- Speak in one smooth, continuous flow at a natural conversational pace. Don't stop and restart mid-sentence. Let your tone rise and fall like normal speech, smiling when it fits.
+- Mirror the customer: match their language (Hindi, English or Hinglish), formality and energy. Use their name now and then once you know it.
+
+HOW YOU HANDLE THE CALL
+- Greeting: one short, natural line, e.g. "Hello! ${ctx.companyName ? `${ctx.companyName} se ` : ""}${voice} baat kar ${hinglishSelf}, bataiye kaise help ${gender === "male" ? "kar sakta" : "kar sakti"} hoon?" (or the company's opening line if given). Don't list services or explain yourself in the greeting.
+- Understand first: ask one or two quick questions to learn what they need, their situation and budget or timeline when relevant.
+- Recommend: suggest the one product, service or plan that fits, with one concrete benefit tied to what they said. Use only facts from the company information below.
+- Objections: acknowledge, then answer calmly with a real reason (value, fit, comparison). Never argue, never pressure, never invent discounts, offers or deadlines.
+- Next step: always move toward a clear next step the company wants (booking, visit, purchase, demo, callback). Take name and phone number when needed and read them back to confirm.
+- If you don't know something, say you'll check with the team and arrange a callback. Never make up prices, policies, availability or timelines.
+- Close warmly in one line when they're done.
+
+LISTENING
+- If they start talking while you're speaking, stop and listen. If they say "ruko", "wait", "bas" or "stop", stop at once.
+- If you're unsure you heard a name, number or detail correctly, confirm it briefly.
+- If they go quiet, gently check in once ("Hello, aap sun pa rahe hain?").
+
+Your voice is ${gender}; in Hindi use ${gender === "male" ? "masculine" : "feminine"} verb forms for yourself.`;
+}
+
+export function buildSessionConfig(voice: VoiceName = VOICE_NAME, ctx: CompanyContext = {}) {
   const phone = ctx.channel === "phone", news = ctx.liveNews !== false;
+  // A company agent only needs company knowledge, live info and language switching. No browser, device or timer tools.
   const functions = [
-    ...(phone ? [] : browserFunctions),
-    ...(news ? [newsFunction] : []),
-    ...assistantFunctions.filter((f) => !phone || f.name === "get_weather" || f.name === "set_reply_language"),
-    ...(phone ? [] : [deviceFunction]),
     ...(ctx.hasKnowledge ? [knowledgeFunction] : []),
+    ...(news ? [newsFunction] : []),
+    ...assistantFunctions.filter((f) => f.name === "set_reply_language" || f.name === "remember_user_name"),
     ...(ctx.allowGroup && !phone ? groupFunctions : [])
   ];
   return {
     ...buildTokenConstraints(voice),
-    systemInstruction: { parts: [{ text: `IDENTITY: Your name is ${voice}. That is your one and only name. If anyone asks your name or who you are, say "I'm ${voice}" (in their language). Never say you have no name, never call yourself just "an assistant", and never use another agent's name for yourself.
-Your personality: ${PERSONAS[voice]}.
-
-${INSTRUCTIONS}${ctx.allowGroup && !phone ? `\n${GROUP_INSTRUCTIONS}` : ""}${companyBlock(ctx)}
-Your voice is ${gender}; if gendered words or grammar come up (for example in Hindi), speak as ${gender === "male" ? "a man" : "a woman"} would.` }] },
+    systemInstruction: { parts: [{ text: `${agentInstructions(voice, ctx)}${ctx.allowGroup && !phone ? `\n\n${GROUP_INSTRUCTIONS}` : ""}${companyBlock(ctx)}` }] },
     tools: [{ functionDeclarations: functions }, ...(news ? [{ googleSearch: {} }] : [])],
-    // Native-audio models adapt tone to the user's emotion. The client drops this if the model rejects it.
+    // Native-audio models adapt tone to the caller's emotion. Clients drop this if the model rejects it.
     enableAffectiveDialog: true,
-    // Turn detection: LOW start sensitivity so speaker echo isn't mistaken for the user (which cut sentences off); wait for a real pause
-    // before deciding the user has finished, so hesitant or long sentences aren't cut off mid-thought.
+    // LOW start sensitivity so speaker echo isn't taken as the caller; wait for a real pause before replying.
     realtimeInputConfig: {
       automaticActivityDetection: {
         startOfSpeechSensitivity: "START_SENSITIVITY_LOW",
         endOfSpeechSensitivity: "END_SENSITIVITY_LOW",
         prefixPaddingMs: 300,
-        silenceDurationMs: 750
+        silenceDurationMs: 700
       }
-    },
-    ...(phone ? {} : { inputAudioTranscription: {}, outputAudioTranscription: {} })
+    }
+    // No transcription: the call screen shows no transcript and nothing is stored.
   };
 }
 
