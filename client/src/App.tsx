@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AudioLines, ExternalLink, Globe, Newspaper, Mic, MicOff, PhoneOff, RefreshCw, Settings2, Square, Volume2, VolumeX, Waves, X } from "lucide-react";
+import { Phone, AudioLines, ExternalLink, Globe, Newspaper, Mic, MicOff, PhoneOff, RefreshCw, Settings2, Square, Volume2, VolumeX, Waves, X } from "lucide-react";
 import { AudioOrb } from "./components/AudioOrb";
 import { Transcript } from "./components/Transcript";
 import { useBrowserAgent } from "./hooks/useBrowserAgent";
@@ -19,6 +19,17 @@ export default function App() {
   const browser = useBrowserAgent();
   const session = useRealtimeSession({ runBrowserTool: browser.runTool });
   const [showSettings, setShowSettings] = useState(false);
+  const [company, setCompany] = useState<{ companyName: string; phoneNumber: string | null; agent: VoiceName } | null>(null);
+  // The company picks the agent and may publish a phone number; load both for the header.
+  useEffect(() => {
+    fetch("/api/agent").then((r) => r.ok ? r.json() : null).then((info) => {
+      if (!info || !Object.hasOwn(VOICES, info.agent)) return;
+      setCompany({ companyName: info.companyName || "", phoneNumber: info.phoneNumber || null, agent: info.agent });
+      session.setVoice(info.agent, "(The company changed the agent. Introduce yourself by your new name in one short line.)");
+    }).catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const companyLabel = company?.companyName || "the company";
   const [showStart, setShowStart] = useState(false);
   const [eligibilityConfirmed, setEligibilityConfirmed] = useState(readConsent);
   const [elapsed, setElapsed] = useState("00:00");
@@ -57,7 +68,8 @@ export default function App() {
 
   return <main className="app">
     <header className="bar">
-      <span className="brand"><span className="brand-mark"><AudioLines size={16}/></span><span>vox<span className="brand-dot">.</span></span></span>
+      <span className="brand"><span className="brand-mark"><AudioLines size={16}/></span><span>{company?.companyName || <>vox<span className="brand-dot">.</span></>}</span></span>
+      {company?.phoneNumber && <a className="phone-pill" href={`tel:${company.phoneNumber.replace(/[^+\d]/g, "")}`} title="Call our voice agent"><Phone size={13}/><span>{company.phoneNumber}</span></a>}
       <span className={`pill ${active ? "on" : ""}`}><span className="dot"/>{active ? elapsed : session.state === "error" ? "Offline" : "AI voice"}</span>
       <button className={`news-toggle ${session.liveNews ? "on" : ""}`} onClick={() => session.setLiveNews(!session.liveNews)} aria-pressed={session.liveNews} title={session.liveNews ? "Live news is on: Vox can read the latest news feed and search the web" : "Live news is off: Vox has no internet access"}><Newspaper size={15}/><span className="news-label">Live news</span><span className="switch"/></button>
       <button className="icon-btn" onClick={() => setShowSettings(true)} title="Settings and privacy" aria-label="Settings and privacy"><Settings2 size={18}/></button>
@@ -106,16 +118,9 @@ export default function App() {
     {showSettings && <div className="sheet-backdrop" onClick={() => setShowSettings(false)}>
       <section className="sheet" role="dialog" aria-modal="true" aria-label="Settings" onClick={(event) => event.stopPropagation()}>
         <div className="sheet-head"><h2>Settings</h2><button className="icon-btn" onClick={() => setShowSettings(false)} aria-label="Close"><X size={18}/></button></div>
-        <section className="voice-picker" aria-label="Voice">
-          <div className="voice-head"><span>Voice</span>
-            <div className="segmented" role="radiogroup" aria-label="Voice gender">
-              {(["male", "female"] as const).map((gender) => <button key={gender} role="radio" aria-checked={VOICES[session.voice].gender === gender} className={VOICES[session.voice].gender === gender ? "on" : ""} onClick={() => { if (VOICES[session.voice].gender !== gender) session.setVoice(gender === "male" ? "Charon" : "Sulafat"); }}>{gender === "male" ? "Male" : "Female"}</button>)}
-            </div>
-          </div>
-          <div className="voice-grid">
-            {(Object.keys(VOICES) as VoiceName[]).filter((name) => VOICES[name].gender === VOICES[session.voice].gender).map((name) => <button key={name} className={`voice-chip ${session.voice === name ? "on" : ""}`} aria-pressed={session.voice === name} onClick={() => session.setVoice(name)}><strong>{name}</strong><span>{VOICES[name].style}</span></button>)}
-          </div>
-          {active && <small className="fine">Switching voices reconnects for a moment and keeps the conversation.</small>}
+        <section className="voice-picker" aria-label="Agent">
+          <div className="voice-head"><span>Agent</span><span className="fine">Chosen by {companyLabel}</span></div>
+          <div className="voice-chip on"><strong>{session.voice}</strong><span>{VOICES[session.voice].gender === "male" ? "Male" : "Female"} · {VOICES[session.voice].style}</span></div>
         </section>
         <section className={`browser-agent-card ${browser.enabled ? "browser-agent-on" : ""}`} aria-label="Browser agent">
           <div className="browser-agent-heading"><span><Globe size={14}/> Browser agent</span><span>{browser.enabled ? "Enabled" : "Off"}</span></div>
@@ -134,23 +139,6 @@ export default function App() {
           <div className="wide"><span>Vox calls you</span><strong>{session.userName || "Will ask you"}</strong>{session.userName && <button className="link" onClick={session.forgetName}>Forget</button>}</div>
         </div>
         <p className="fine">Vox is an AI. Audio and transcripts go to Google Gemini; free-tier content may be reviewed and used to improve Google's services. Page text is shared only after you ask and confirm.</p>
-      </section>
-    </div>}
-
-    {session.agentPickerOpen && active && <div className="sheet-backdrop center agent-backdrop">
-      <section className="sheet agent-sheet" role="dialog" aria-modal="true" aria-labelledby="agent-title">
-        <div className="sheet-head"><div><span className="eyebrow">CHOOSE YOUR AGENT</span><h2 id="agent-title">Tap one, or just say its name</h2></div><button className="icon-btn" onClick={session.closeAgentPicker} aria-label="Close"><X size={18}/></button></div>
-        {(["male", "female"] as const).map((gender) => <div key={gender} className="agent-group">
-          <span className="agent-group-label">{gender === "male" ? "Male" : "Female"}</span>
-          <div className="agent-grid">
-            {(Object.keys(VOICES) as VoiceName[]).filter((name) => VOICES[name].gender === gender).map((name) => <button key={name} className={`agent-card ${session.voice === name ? "on" : ""}`} onClick={() => session.chooseAgent(name)}>
-              <span className={`agent-avatar ${gender}`}>{name[0]}</span>
-              <strong>{name}</strong><span>{VOICES[name].style}</span>
-              {session.voice === name && <em>Current</em>}
-            </button>)}
-          </div>
-        </div>)}
-        <button className="ghost keep" onClick={() => session.chooseAgent(session.voice)}>Keep {session.voice}</button>
       </section>
     </div>}
 

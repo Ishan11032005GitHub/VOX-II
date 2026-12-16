@@ -1,3 +1,34 @@
+# VOX II
+
+VOX II is a company voice agent built on VOX (Gemini Live). The company decides which of the 8 agents talks to customers, describes the agent's purpose, uploads a dataset for it to answer from, and gives it its own phone number.
+
+## What's new compared with VOX
+
+- **Company admin console** at `/admin`, protected by `ADMIN_TOKEN`:
+  - pick the agent (Charon, Algieba, Puck, Fenrir, Sulafat, Aoede, Kore or Leda); customers can't change it
+  - write the company name, the agent's purpose and behaviour, and an optional opening line
+  - upload the dataset: `.txt`, `.md`, `.csv`, `.tsv`, `.json` or `.pdf`, up to 8 MB each. Small datasets go straight into the agent's context; large ones are searched per question (BM25) through the `search_knowledge` tool. Re-uploading a file with the same name replaces it.
+  - turn live news, group calls and the phone line on or off
+- **Own phone number** through Twilio. Calls are bridged server-side to Gemini Live (`/twilio/voice` webhook plus `/twilio/stream` media WebSocket), using the same agent, purpose and dataset. Phone audio is converted between 8 kHz mu-law and Gemini's PCM. Barge-in works, and nothing is recorded or transcribed.
+- The website uses the company's agent automatically, and shows the company name and phone number in the header.
+
+## Setup
+
+1. Set the environment variables listed in `.env.example`. You need `GEMINI_API_KEY` and `ADMIN_TOKEN`.
+2. Settings and the dataset are stored as JSON in `DATA_DIR`. On Render, attach a persistent disk (as in `render.yaml`), or they are lost on every deploy.
+3. Open `https://<your-app>/admin`, sign in with `ADMIN_TOKEN`, choose the agent, write the purpose, and upload the dataset.
+
+### Phone number (Twilio)
+
+1. Create a Twilio account and buy a voice-capable number (Console → Phone Numbers → Buy a number). Indian numbers need regulatory documents; a US or UK number works for testing.
+2. On that number, under **Voice configuration**, set "A call comes in" to **Webhook**, method **HTTP POST**, URL `https://<your-app>/twilio/voice`.
+3. Set `TWILIO_AUTH_TOKEN` (Console → Account info), `TWILIO_PHONE_NUMBER` and `PUBLIC_URL` (your app's https URL), then redeploy.
+4. Call the number. The admin console shows the number and how many calls are active.
+
+Every webhook is checked against Twilio's signature, and each media stream needs a one-time key from that webhook, so nobody else can open a call on your Gemini key. Limits: `PHONE_MAX_CALL_MINUTES` (default 15) and `PHONE_MAX_CONCURRENT_CALLS` (default 5).
+
+---
+
 # Vox — Real-time AI Voice Agent
 
 A React + Vite + TypeScript voice interface with an Express credential service and Gemini Live speech-to-speech over WebSockets.

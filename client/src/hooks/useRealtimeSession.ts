@@ -19,6 +19,9 @@ type SessionSetup = {
 
 type TokenResponse = {
   token?: unknown;
+  voice?: unknown;
+  companyName?: unknown;
+  greeting?: unknown;
   setup?: unknown;
   error?: unknown;
 };
@@ -142,6 +145,14 @@ async function fetchWeather(args: unknown) {
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) return { error: typeof payload.error === "string" ? payload.error : "The weather service is unavailable." };
   return payload;
+}
+
+async function searchCompanyKnowledge(args: unknown) {
+  const query = argsOf(args).query;
+  if (typeof query !== "string" || !query.trim()) return { error: "Say what to look up." };
+  const response = await fetch("/api/knowledge/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query }), signal: AbortSignal.timeout(10_000) });
+  const payload = await response.json().catch(() => ({}));
+  return response.ok ? payload : { error: typeof payload.error === "string" ? payload.error : "Company data is unavailable." };
 }
 
 async function fetchNews(args: unknown) {
@@ -575,6 +586,10 @@ export function useRealtimeSession({ runBrowserTool }: SessionOptions): SessionR
       }
 
       const setup = structuredClone(tokenPayload.setup) as SessionSetup;
+      // The company chooses the agent: adopt the voice the server assigned.
+      if (typeof tokenPayload.voice === "string" && Object.hasOwn(VOICES, tokenPayload.voice)) { voiceRef.current = tokenPayload.voice as VoiceName; setVoiceState(voiceRef.current); }
+      const companyName = typeof tokenPayload.companyName === "string" ? tokenPayload.companyName : "";
+      const companyGreeting = typeof tokenPayload.greeting === "string" ? tokenPayload.greeting : "";
       if (affectiveOffRef.current) { delete setup.enableAffectiveDialog; delete setup.realtimeInputConfig; }
       usedAffectiveRef.current = setup.enableAffectiveDialog === true || setup.realtimeInputConfig !== undefined;
       const isRestore = restoreContextRef.current;
@@ -793,10 +808,11 @@ export function useRealtimeSession({ runBrowserTool }: SessionOptions): SessionR
           pendingNoticeRef.current = null;
           if (!isRestore) {
             // Vox speaks first: greet the user and open the conversation.
-            // Every new conversation opens with the agent (voice) choice; a picker is shown on screen too.
+            // The company has chosen this agent; it greets on the company's behalf.
             const current = voiceRef.current;
-            const opener = `(Session started. You are ${current}, one of the Vox agents. ${userName ? `Greet ${userName} briefly by name and say your name.` : `Greet the user briefly and introduce yourself as ${current} from Vox.`} Then ask which agent they'd like to talk to: they can keep you or pick another, and they can bring more agents into a group call any time. The options: male voices Charon (deep and calm), Algieba (smooth), Puck (upbeat) and Fenrir (energetic); female voices Sulafat (warm), Aoede (breezy), Kore (confident) and Leda (youthful). Say them briskly and naturally, not like a list, and tell them they can tap one on screen or just say the name. Do not ask their name yet.)`;
-            setAgentPickerOpen(true);
+            const opener = companyGreeting
+              ? `(Session started. You are ${current}. Open with this greeting from the company, naturally: "${companyGreeting}"${userName ? ` and use ${userName}'s name` : ""}. Then let them speak.)`
+              : `(Session started. You are ${current}${companyName ? `, ${companyName}'s voice agent` : ", from Vox"}. ${userName ? `Greet ${userName} briefly by name and say your name.` : "Greet the user briefly, say your name, and ask how you can help."} One or two short sentences.)`;
             socket.send(JSON.stringify({ clientContent: { turns: [{ role: "user", parts: [{ text: opener }] }], turnComplete: true } }));
             setState("thinking");
           }
@@ -828,6 +844,7 @@ export function useRealtimeSession({ runBrowserTool }: SessionOptions): SessionR
                 result = call.name === "get_latest_news"
                   ? (liveNewsRef.current ? await fetchNews(call.args) : { error: "Live news is turned off by the user." })
                   : call.name === "get_weather" ? await fetchWeather(call.args)
+                  : call.name === "search_knowledge" ? await searchCompanyKnowledge(call.args)
                   : call.name === "ask_agent" ? await askAgentRef.current(call.args)
                   : assistantToolRef.current(call.name, call.args) ?? await runBrowserToolRef.current(call.name, call.args);
               } catch (caught) {
