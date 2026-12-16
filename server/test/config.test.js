@@ -22,6 +22,8 @@ test("agent sounds like a human executive and never talks about Vox, other agent
   assert.match(text, /Never sound like ChatGPT/);
   assert.match(text, /Jeevan Niti se Sulafat baat kar rahi hoon/);
   assert.match(text, /Never claim to be human/);
+  assert.match(text, /punchline lands/i);
+  assert.match(text, /does not make it a news query/i);
   assert.doesNotMatch(text, /JARVIS|butler|Charon, Algieba/);
   assert.match(agentInstructions("Puck", {}), /Hello! Puck baat kar raha hoon/);
 });
