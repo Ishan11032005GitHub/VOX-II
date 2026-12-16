@@ -50,6 +50,7 @@ export default function App() {
     tick(); const timer = window.setInterval(tick, 1000); return () => window.clearInterval(timer);
   }, [session.startedAt]);
 
+  useEffect(() => { const t = window.setTimeout(session.prefetchToken, 900); return () => window.clearTimeout(t); }, [session.prefetchToken]);
   const connecting = session.state === "connecting";
   const inCall = session.state === "listening" || session.state === "thinking" || session.state === "speaking";
   const failed = session.state === "error";
@@ -92,7 +93,7 @@ export default function App() {
         </div>
         <button className="dial-end" onClick={session.end} aria-label="End call"><PhoneOff size={30}/></button>
       </> : <>
-        <button className="dial-call" onClick={call} aria-label={`Call ${agent}`}><Phone size={30}/></button>
+        <button className="dial-call" onPointerDown={session.prefetchToken} onClick={call} aria-label={`Call ${agent}`}><Phone size={30}/></button>
         {company?.phoneNumber && <a className="dial-alt" href={`tel:${company.phoneNumber.replace(/[^+\d]/g, "")}`}>or call {company.phoneNumber}</a>}
       </>}
     </section>

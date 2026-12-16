@@ -61,6 +61,7 @@ type SessionResult = {
   guests: VoiceName[];
   speakingAgent: VoiceName | null;
   dismissGuest: (agent: VoiceName) => void;
+  prefetchToken: () => void;
   chooseAgent: (voice: VoiceName) => void;
   closeAgentPicker: () => void;
   setVoice: (voice: VoiceName, notice?: string) => void;
@@ -209,6 +210,25 @@ export function useRealtimeSession({ runBrowserTool }: SessionOptions): SessionR
   const outLevelRef = useRef(0);
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
   const activeRef = useRef(false);
+  const answerPendingRef = useRef(false);
+  // A session token fetched ahead of time (valid ~60 s for a new session) so dialling skips a round trip.
+  const tokenCacheRef = useRef<{ voice: string; at: number; request: Promise<Response> } | null>(null);
+  const requestToken = () => {
+    const request = fetch("/api/realtime/token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ eligibilityConfirmed: true, voice: voiceRef.current }) });
+    request.catch(() => undefined);
+    return request;
+  };
+  const prefetchToken = useCallback(() => {
+    const cached = tokenCacheRef.current;
+    if (activeRef.current || (cached && cached.voice === voiceRef.current && Date.now() - cached.at < 40_000)) return;
+    tokenCacheRef.current = { voice: voiceRef.current, at: Date.now(), request: requestToken() };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const takeToken = () => {
+    const cached = tokenCacheRef.current; tokenCacheRef.current = null;
+    if (cached && cached.voice === voiceRef.current && Date.now() - cached.at < 45_000 && !restoreContextRef.current) return cached.request.then((r) => (r.ok ? r : requestToken()));
+    return requestToken();
+  };
   const analyserRef = useRef<AnalyserNode | null>(null);
   const playbackSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
   const nextPlaybackTimeRef = useRef(0);
@@ -592,6 +612,12 @@ export function useRealtimeSession({ runBrowserTool }: SessionOptions): SessionR
     transcriptBuffersRef.current = { user: null, assistant: null };
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error("Microphone access requires HTTPS or localhost and a supported browser.");
+      // Faster dialling: ask for the mic, fetch the session token and warm up the audio engine at the same time.
+      const earlyContext = new AudioContext();
+      audioContextRef.current = earlyContext;
+      void earlyContext.resume().catch(() => undefined);
+      void earlyContext.audioWorklet?.addModule("/mic-worklet.js").catch(() => undefined);
+      const tokenRequest = takeToken();
       const mic = await navigator.mediaDevices.getUserMedia({
         // voiceIsolation is Chrome's stronger ML noise removal; browsers that lack it ignore it.
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, voiceIsolation: true } as MediaTrackConstraints,
@@ -603,11 +629,7 @@ export function useRealtimeSession({ runBrowserTool }: SessionOptions): SessionR
       }
       micRef.current = mic;
 
-      const tokenResponse = await fetch("/api/realtime/token", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ eligibilityConfirmed: true, voice: voiceRef.current })
-      });
+      const tokenResponse = await tokenRequest;
       const tokenPayload = await tokenResponse.json().catch((): TokenResponse => ({}));
       if (!mountedRef.current || attemptId !== sessionIdRef.current) return;
       if (!tokenResponse.ok) {
@@ -658,7 +680,7 @@ export function useRealtimeSession({ runBrowserTool }: SessionOptions): SessionR
         if (context) setup.systemInstruction.parts[0].text += `\nThe connection was restored. Use this recent transcript only as continuity context; do not repeat it unless asked.\n${context}`;
       }
       const socketUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(tokenPayload.token)}`;
-      const context = new AudioContext();
+      const context = earlyContext.state === "closed" ? new AudioContext() : earlyContext;
       audioContextRef.current = context;
       await context.resume();
       if (!mountedRef.current || attemptId !== sessionIdRef.current) return;
@@ -852,11 +874,21 @@ export function useRealtimeSession({ runBrowserTool }: SessionOptions): SessionR
           startingRef.current = false;
           retryCountRef.current = 0;
           restoreContextRef.current = false;
-          setState("listening");
           setError(null);
           const now = Date.now();
-          setStartedAt(now);
-          setDiagnostics({ connection: "Connected", startedAt: now });
+          if (isRestore) {
+            setState("listening");
+            setStartedAt(now);
+            setDiagnostics({ connection: "Connected", startedAt: now });
+          } else {
+            // Keep ringing until the agent picks up (its first audio); fall back after a few seconds.
+            answerPendingRef.current = true;
+            window.setTimeout(() => {
+              if (!answerPendingRef.current || socketRef.current !== socket) return;
+              answerPendingRef.current = false;
+              setState("listening"); setStartedAt(Date.now()); setDiagnostics({ connection: "Connected", startedAt: Date.now() });
+            }, 7_000);
+          }
           lastActivityRef.current = now;
           if (isRestore && pendingNoticeRef.current) {
             socket.send(JSON.stringify({ clientContent: { turns: [{ role: "user", parts: [{ text: pendingNoticeRef.current }] }], turnComplete: true } }));
@@ -866,11 +898,8 @@ export function useRealtimeSession({ runBrowserTool }: SessionOptions): SessionR
             // Vox speaks first: greet the user and open the conversation.
             // The company has chosen this agent; it greets on the company's behalf.
             const current = voiceRef.current;
-            const opener = companyGreeting
-              ? `(Session started. You are ${current}. Open with this greeting from the company, naturally: "${companyGreeting}"${userName ? ` and use ${userName}'s name` : ""}. Then let them speak.)`
-              : `(The call has connected. You are ${current}${companyName ? ` from ${companyName}` : ""}. ${userName ? `Greet ${userName} by name` : "Greet the caller"} in one short, natural line, say your name${companyName ? " and the company" : ""}, and ask how you can help. Don't list services or mention anything else.)`;
+            const opener = `(Your phone just rang and you picked up a customer's call. You are ${current}${companyName ? ` from ${companyName}` : ""}. Answer exactly like a real customer executive receiving a call, in one short natural line${companyGreeting ? `, using this opening: '${companyGreeting}'` : `, e.g. 'Hello! ${companyName ? `${companyName} se ` : ""}${current} bol ${VOICES[current].gender === "male" ? "raha" : "rahi"} hoon.'`}. ${userName ? `You know the caller is ${userName}: greet them by name and ask how you can help.` : "Then politely ask the caller's name, and after they answer, ask how you can help."} Do not list services or mention anything else.)`;
             socket.send(JSON.stringify({ clientContent: { turns: [{ role: "user", parts: [{ text: opener }] }], turnComplete: true } }));
-            setState("thinking");
           }
           if (idleTimerRef.current !== null) window.clearInterval(idleTimerRef.current);
           idleTimerRef.current = window.setInterval(() => {
@@ -938,6 +967,10 @@ export function useRealtimeSession({ runBrowserTool }: SessionOptions): SessionR
         }
         for (const part of (content.interrupted ? [] : content.modelTurn?.parts ?? [])) {
           if (part.inlineData?.data) {
+            if (answerPendingRef.current) {
+              answerPendingRef.current = false; // picked up
+              const t = Date.now(); setStartedAt(t); setDiagnostics({ connection: "Connected", startedAt: t });
+            }
             if (!ignoreOutputRef.current) setState("speaking");
             playAudio(part.inlineData.data);
           }
@@ -1113,5 +1146,5 @@ export function useRealtimeSession({ runBrowserTool }: SessionOptions): SessionR
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [holdWakeLock]);
 
-  return { state, error, transcript, muted, responseMode, level, diagnostics, startedAt, start, end, toggleMute, toggleResponseMode, interrupt, ambienceOn, toggleAmbience, liveNews, setLiveNews, userName, forgetName, replyLanguage, pendingLink, clearLink, voice, setVoice, agentPickerOpen, chooseAgent, closeAgentPicker, guests, speakingAgent, dismissGuest };
+  return { state, error, transcript, muted, responseMode, level, diagnostics, startedAt, start, end, toggleMute, toggleResponseMode, interrupt, ambienceOn, toggleAmbience, liveNews, setLiveNews, userName, forgetName, replyLanguage, pendingLink, clearLink, voice, setVoice, agentPickerOpen, chooseAgent, closeAgentPicker, guests, speakingAgent, dismissGuest, prefetchToken };
 }
