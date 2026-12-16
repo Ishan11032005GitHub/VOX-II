@@ -2,6 +2,7 @@ services:
   - type: web
     name: vox-ii
     runtime: node
+    region: singapore
     # A persistent disk keeps the company settings and dataset across deploys (needs a paid instance).
     plan: starter
     buildCommand: npm ci && npm run build
@@ -14,17 +15,14 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22"
+      # Paste your Gemini key on the service's Environment page in Render.
       - key: GEMINI_API_KEY
         sync: false
       - key: ADMIN_TOKEN
         generateValue: true
       - key: DATA_DIR
         value: /var/data
-      - key: TWILIO_AUTH_TOKEN
-        sync: false
-      - key: TWILIO_PHONE_NUMBER
-        sync: false
-      - key: PUBLIC_URL
-        sync: false
       - key: TRUST_PROXY
         value: "true"
+      # PUBLIC_URL defaults to Render's own URL. Add TWILIO_AUTH_TOKEN and TWILIO_PHONE_NUMBER
+      # on the Environment page once you have a Twilio number.
