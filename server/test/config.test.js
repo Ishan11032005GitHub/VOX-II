@@ -25,6 +25,9 @@ test("agent sounds like a human executive and never talks about Vox, other agent
   assert.match(text, /intent from the whole turn and recent context/i);
   assert.match(text, /not keywords/i);
   assert.match(text, /Use search tools only when/i);
+  assert.match(text, /actual dialect, regional vocabulary, formality, rhythm, code-switching/i);
+  assert.match(text, /18\+ slang or gaalis/i);
+  assert.match(text, /Start speaking as soon as/i);
   assert.doesNotMatch(text, /JARVIS|butler|Charon, Algieba/);
   assert.match(agentInstructions("Puck", {}), /Hello! Puck baat kar raha hoon/);
 });
@@ -34,4 +37,10 @@ test("company agent gets only company tools (no browser, device or timer tools)"
   assert.deepEqual(names.sort(), ["get_latest_news", "remember_user_name", "search_knowledge", "set_reply_language"]);
   const group = buildSessionConfig("Kore", { allowGroup: true }).tools[0].functionDeclarations.map((f) => f.name);
   assert.ok(group.includes("ask_agent") && group.includes("dismiss_agent"));
+});
+
+test("turn detection is tuned for low response latency", () => {
+  const detection = SESSION_CONFIG.realtimeInputConfig.automaticActivityDetection;
+  assert.equal(detection.endOfSpeechSensitivity, "END_SENSITIVITY_HIGH");
+  assert.equal(detection.silenceDurationMs, 450);
 });
