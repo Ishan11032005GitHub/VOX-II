@@ -27,6 +27,9 @@ test("agent sounds like a human executive and never talks about Vox, other agent
   assert.match(text, /Use search tools only when/i);
   assert.match(text, /actual dialect, regional vocabulary, formality, rhythm, code-switching/i);
   assert.match(text, /18\+ slang or gaalis/i);
+  assert.match(text, /abuse aimed at you/i);
+  assert.match(text, /Drop the warm customer-service tone/i);
+  assert.match(text, /will not continue/i);
   assert.match(text, /Start speaking as soon as/i);
   assert.doesNotMatch(text, /JARVIS|butler|Charon, Algieba/);
   assert.match(agentInstructions("Puck", {}), /Hello! Puck baat kar raha hoon/);
