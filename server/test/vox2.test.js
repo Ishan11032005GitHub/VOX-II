@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { mulawToPcm, pcmToMulaw, twilioToGemini, GeminiToTwilio } from "../dist/phoneAudio.js";
 import { extractRecords, chunkRecords, searchKnowledge, knowledgeBrief, buildDoc } from "../dist/knowledge.js";
-import { twilioSignature } from "../dist/phone.js";
+import { normalizeOutboundNumber, twilioSignature } from "../dist/phone.js";
 import { buildSessionConfig } from "../dist/config.js";
 
 test("mu-law encode/decode round-trips within G.711 quantisation", () => {
@@ -52,6 +52,13 @@ test("Twilio signature matches Twilio's documented example", () => {
   const sig = twilioSignature("12345", "https://mycompany.com/myapp.php?foo=1&bar=2",
     { CallSid: "CA1234567890ABCDE", Caller: "+12349013030", Digits: "1234", From: "+12349013030", To: "+18005551212" });
   assert.equal(sig, "0/KCTR6DLpKmkAf8muzZqo1nDgQ=");
+});
+
+test("outbound calls require a valid international E.164 number", () => {
+  assert.equal(normalizeOutboundNumber("+91 98765-43210"), "+919876543210");
+  assert.equal(normalizeOutboundNumber("9876543210"), null);
+  assert.equal(normalizeOutboundNumber("911"), null);
+  assert.equal(normalizeOutboundNumber("+0123456789"), null);
 });
 
 test("company context: purpose, dataset tool, phone variant without browser tools", () => {

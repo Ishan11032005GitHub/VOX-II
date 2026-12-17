@@ -13,7 +13,7 @@ import { createServer } from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { addDoc, allDocs, getSettings, listDocs, loadStore, removeDoc, updateSettings } from "./store.js";
 import { buildDoc, MAX_UPLOAD_BYTES, searchKnowledge, SUPPORTED } from "./knowledge.js";
-import { attachPhone, phoneStatus, twilioVoiceWebhook } from "./phone.js";
+import { attachPhone, phoneStatus, placeOutboundCall, twilioVoiceWebhook } from "./phone.js";
 import { companyContext } from "./context.js";
 
 loadStore();
@@ -62,6 +62,16 @@ app.post("/api/admin/knowledge", async (req, res) => {
   }
 });
 app.delete("/api/admin/knowledge/:id", (req, res) => removeDoc(req.params.id) ? res.json({ ok: true, knowledge: listDocs() }) : res.status(404).json({ error: "Not found." }));
+const outboundCallLimiter = rateLimit({ windowMs: 60 * 60_000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Outbound call limit reached. Try again later." } });
+app.post("/api/admin/calls", outboundCallLimiter, async (req, res) => {
+  try {
+    return res.status(201).json(await placeOutboundCall(req.body?.to, req.body?.purpose));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not place the call.";
+    const status = /not configured/i.test(message) ? 503 : /busy/i.test(message) ? 409 : 400;
+    return res.status(status).json({ error: message });
+  }
+});
 
 /* ---------- Public: the agent the company chose, and dataset search for web calls ---------- */
 app.get("/api/agent", (_req, res) => {

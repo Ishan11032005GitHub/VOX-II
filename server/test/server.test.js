@@ -61,3 +61,12 @@ test("phone line can be switched off by the company", async () => {
   const r = await fetch(`${BASE}/twilio/voice`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "X-Twilio-Signature": twilioSignature(TW, `${BASE}/twilio/voice`, params) }, body: new URLSearchParams(params) });
   assert.match(await r.text(), /not taking calls/);
 });
+
+test("outbound calls are admin-only, validated and require Twilio account configuration", async () => {
+  let r = await fetch(`${BASE}/api/admin/calls`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ to: "+919876543210", purpose: "Confirm an appointment" }) });
+  assert.equal(r.status, 401);
+  r = await admin("/api/admin/calls", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ to: "9876543210", purpose: "Confirm an appointment" }) });
+  assert.equal(r.status, 400);
+  r = await admin("/api/admin/calls", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ to: "+919876543210", purpose: "Confirm an appointment" }) });
+  assert.equal(r.status, 503);
+});

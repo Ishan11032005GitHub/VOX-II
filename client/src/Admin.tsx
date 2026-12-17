@@ -4,7 +4,7 @@ import { AudioLines, FileText, LogOut, Phone, Save, Trash2, Upload } from "lucid
 type Voices = Record<string, { gender: "male" | "female"; style: string }>;
 type Settings = { agent: string; companyName: string; purpose: string; greeting: string; allowGroup: boolean; liveNews: boolean; phoneEnabled: boolean };
 type Doc = { id: string; name: string; type: string; chars: number; chunkCount: number; uploadedAt: string };
-type PhoneInfo = { number: string; configured: boolean; signatureCheck: boolean; webhookUrl: string; enabled: boolean; activeCalls: number };
+type PhoneInfo = { number: string; configured: boolean; outboundConfigured: boolean; signatureCheck: boolean; webhookUrl: string; enabled: boolean; activeCalls: number };
 type Data = { settings: Settings; voices: Voices; phone: PhoneInfo; knowledge: Doc[]; supported: string[] };
 
 const TOKEN_KEY = "voxii.adminToken";
@@ -20,6 +20,8 @@ export default function Admin() {
   const [form, setForm] = useState<Settings | null>(null);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  const [callTo, setCallTo] = useState("");
+  const [callPurpose, setCallPurpose] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
 
   const api = async (path: string, init: RequestInit = {}) => {
@@ -62,6 +64,18 @@ export default function Admin() {
     if (!window.confirm(`Remove ${doc.name} from the dataset?`)) return;
     try { const { knowledge } = await api(`/api/admin/knowledge/${doc.id}`, { method: "DELETE" }); setData((d) => d && { ...d, knowledge }); }
     catch (e) { setStatus((e as Error).message); }
+  };
+
+  const placeCall = async () => {
+    const to = callTo.trim(), purpose = callPurpose.trim();
+    if (!to || !purpose) { setStatus("Enter an international number and the reason for the call."); return; }
+    if (!window.confirm(`Have ${form?.agent || "the agent"} call ${to} now? Twilio charges may apply.`)) return;
+    setBusy(true); setStatus("Placing outbound call…");
+    try {
+      const result = await api("/api/admin/calls", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ to, purpose }) });
+      setStatus(`Call ${result.status || "queued"} to ${result.to}.`);
+      setCallPurpose("");
+    } catch (e) { setStatus((e as Error).message); } finally { setBusy(false); }
   };
 
   if (!token) return <main className="admin admin-login">
@@ -139,9 +153,17 @@ export default function Admin() {
       <ol className="admin-steps">
         <li>Buy a voice-capable number in the Twilio Console (Phone Numbers → Buy a number).</li>
         <li>Under that number's <em>Voice configuration</em>, set "A call comes in" to Webhook, HTTP POST: <code>{phone.webhookUrl}</code></li>
-        <li>On the server set <code>TWILIO_AUTH_TOKEN</code>, <code>TWILIO_PHONE_NUMBER</code> and <code>PUBLIC_URL</code>, then redeploy.</li>
+        <li>On the server set <code>TWILIO_ACCOUNT_SID</code>, <code>TWILIO_AUTH_TOKEN</code>, <code>TWILIO_PHONE_NUMBER</code> and <code>PUBLIC_URL</code>, then redeploy.</li>
       </ol>
       {!phone.signatureCheck && <p className="admin-warn">TWILIO_AUTH_TOKEN is not set, so calls are rejected in production.</p>}
+      <div className="admin-outbound">
+        <h3>Place an outbound agent call</h3>
+        <p className="fine">The selected agent calls from {phone.number || "your Twilio number"}, introduces itself and the company, and follows the objective below. Use a full international number such as +919876543210.</p>
+        <label className="admin-field">Number<input className="name-input" type="tel" value={callTo} onChange={(e) => setCallTo(e.target.value)} placeholder="+919876543210"/></label>
+        <label className="admin-field">Purpose of this call<textarea className="admin-text" rows={4} maxLength={1000} value={callPurpose} onChange={(e) => setCallPurpose(e.target.value)} placeholder="Confirm tomorrow's consultation and answer questions about the appointment."/></label>
+        <button className="start" disabled={busy || !phone.outboundConfigured || !callTo.trim() || !callPurpose.trim()} onClick={() => void placeCall()}><Phone size={16}/> Call now</button>
+        {!phone.outboundConfigured && <p className="admin-warn">Outbound calling needs all four Twilio/server settings listed above.</p>}
+      </div>
     </section>
     {status && <p className="admin-status" role="status">{status}</p>}
   </main>;

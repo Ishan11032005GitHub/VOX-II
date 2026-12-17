@@ -14,7 +14,8 @@ import { GeminiToTwilio, twilioToGemini } from "./phoneAudio.js";
 const GEMINI_WS = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 const MAX_CALL_MS = Number(process.env.PHONE_MAX_CALL_MINUTES || 15) * 60_000;
 const MAX_CONCURRENT = Number(process.env.PHONE_MAX_CONCURRENT_CALLS || 5);
-const streamKeys = new Map<string, number>(); // one-time keys handed to Twilio in the TwiML, valid 2 minutes
+type StreamGrant = { expires: number; outbound?: { to: string; purpose: string } };
+const streamKeys = new Map<string, StreamGrant>(); // one-time keys handed to Twilio in the TwiML, valid 2 minutes
 let activeCalls = 0;
 
 const publicUrl = () => (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || "").replace(/\/$/, "");
@@ -25,11 +26,56 @@ export function phoneStatus() {
   return {
     number: process.env.TWILIO_PHONE_NUMBER || "",
     configured: Boolean(process.env.TWILIO_AUTH_TOKEN && base && process.env.GEMINI_API_KEY),
+    outboundConfigured: Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_PHONE_NUMBER && base && process.env.GEMINI_API_KEY),
     signatureCheck: Boolean(process.env.TWILIO_AUTH_TOKEN),
     webhookUrl: base ? `${base}/twilio/voice` : "(set PUBLIC_URL)",
     enabled: getSettings().phoneEnabled,
     activeCalls
   };
+}
+
+/** Accept a human-formatted international number, but require a real E.164 destination. */
+export function normalizeOutboundNumber(value: unknown) {
+  if (typeof value !== "string") return null;
+  const compact = value.trim().replace(/[\s().-]/g, "");
+  return /^\+[1-9]\d{7,14}$/.test(compact) ? compact : null;
+}
+
+function createStreamGrant(outbound?: StreamGrant["outbound"]) {
+  const key = randomBytes(18).toString("base64url");
+  streamKeys.set(key, { expires: Date.now() + 120_000, outbound });
+  for (const [k, grant] of streamKeys) if (grant.expires < Date.now()) streamKeys.delete(k);
+  return key;
+}
+
+function streamTwiml(key: string) {
+  const wsUrl = publicUrl().replace(/^http/, "ws") + "/twilio/stream";
+  return `<?xml version="1.0" encoding="UTF-8"?><Response><Connect><Stream url="${escapeXml(wsUrl)}"><Parameter name="key" value="${key}"/></Stream></Connect></Response>`;
+}
+
+/** Place a real outbound Twilio call. The selected company agent handles it after the media stream connects. */
+export async function placeOutboundCall(toValue: unknown, purposeValue: unknown) {
+  const to = normalizeOutboundNumber(toValue);
+  const purpose = typeof purposeValue === "string" ? purposeValue.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 1000) : "";
+  if (!to) throw new Error("Enter an international number in E.164 format, for example +919876543210.");
+  if (!purpose) throw new Error("Describe why the agent is calling.");
+  const sid = process.env.TWILIO_ACCOUNT_SID || "", token = process.env.TWILIO_AUTH_TOKEN || "", from = normalizeOutboundNumber(process.env.TWILIO_PHONE_NUMBER);
+  if (!sid || !token || !from || !publicUrl() || !process.env.GEMINI_API_KEY) throw new Error("Outbound calling is not configured. Set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER, PUBLIC_URL and GEMINI_API_KEY.");
+  if (activeCalls >= MAX_CONCURRENT) throw new Error("All agent phone lines are busy.");
+  const key = createStreamGrant({ to, purpose });
+  const body = new URLSearchParams({ To: to, From: from, Twiml: streamTwiml(key) });
+  const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Calls.json`, {
+    method: "POST",
+    headers: { Authorization: `Basic ${Buffer.from(`${sid}:${token}`).toString("base64")}`, "Content-Type": "application/x-www-form-urlencoded" },
+    body,
+    signal: AbortSignal.timeout(15_000)
+  });
+  const payload: any = await response.json().catch(() => ({}));
+  if (!response.ok || typeof payload?.sid !== "string") {
+    streamKeys.delete(key);
+    throw new Error(payload?.message || `Twilio rejected the call (${response.status}).`);
+  }
+  return { ok: true, callSid: payload.sid, to, status: payload.status || "queued" };
 }
 
 /** Twilio request signature: base64(HMAC-SHA1(authToken, url + sorted POST params)). */
@@ -55,11 +101,7 @@ export function twilioVoiceWebhook(req: Request, res: Response) {
     const why = !s.phoneEnabled ? "This line is not taking calls right now." : "All our lines are busy. Please try again in a few minutes.";
     return res.send(`<?xml version="1.0" encoding="UTF-8"?><Response><Say>${escapeXml(why)}</Say><Hangup/></Response>`);
   }
-  const key = randomBytes(18).toString("base64url");
-  streamKeys.set(key, Date.now() + 120_000);
-  for (const [k, exp] of streamKeys) if (exp < Date.now()) streamKeys.delete(k);
-  const wsUrl = publicUrl().replace(/^http/, "ws") + "/twilio/stream";
-  return res.send(`<?xml version="1.0" encoding="UTF-8"?><Response><Connect><Stream url="${escapeXml(wsUrl)}"><Parameter name="key" value="${key}"/></Stream></Connect></Response>`);
+  return res.send(streamTwiml(createStreamGrant()));
 }
 
 export function attachPhone(server: Server) {
@@ -72,6 +114,7 @@ export function attachPhone(server: Server) {
 
 function handleCall(twilio: WebSocket) {
   let streamSid = "", gemini: WebSocket | null = null, ready = false, closed = false, triedWithoutOptional = false;
+  let outbound: StreamGrant["outbound"];
   const encoder = new GeminiToTwilio();
   const timer = setTimeout(() => hangup("max call length"), MAX_CALL_MS);
   activeCalls++;
@@ -97,8 +140,10 @@ function handleCall(twilio: WebSocket) {
       let ev: any; try { ev = JSON.parse(data.toString()); } catch { return; }
       if (ev.setupComplete) {
         ready = true;
-        const greet = s.greeting ? `Start with exactly this greeting, in a natural voice: "${s.greeting}".` : `Greet the caller warmly${s.companyName ? ` on behalf of ${s.companyName}` : ""}, say your name, and ask how you can help.`;
-        sendGemini({ clientContent: { turns: [{ role: "user", parts: [{ text: `(A phone call has just connected. ${greet} One or two short sentences.)` }] }], turnComplete: true } });
+        const direction = outbound
+          ? `You placed this outbound call to ${outbound.to}${s.companyName ? ` on behalf of ${s.companyName}` : ""}. Introduce yourself immediately, say who you represent and plainly state why you are calling: ${outbound.purpose}. Ask if now is a good time. Never pretend they called you. If they decline, ask not to be called, or sound unwilling, apologise once, end politely and do not pressure them.`
+          : (s.greeting ? `Start with exactly this greeting, in a natural voice: "${s.greeting}".` : `Greet the caller warmly${s.companyName ? ` on behalf of ${s.companyName}` : ""}, say your name, and ask how you can help.`);
+        sendGemini({ clientContent: { turns: [{ role: "user", parts: [{ text: `(A phone call has just connected. ${direction} One or two short sentences.)` }] }], turnComplete: true } });
       }
       if (ev.toolCall?.functionCalls?.length) {
         const functionResponses = [];
@@ -133,9 +178,10 @@ function handleCall(twilio: WebSocket) {
   twilio.on("message", (data) => {
     let ev: any; try { ev = JSON.parse(data.toString()); } catch { return; }
     if (ev.event === "start") {
-      const key = ev.start?.customParameters?.key, exp = key ? streamKeys.get(key) : undefined;
-      if (!exp || exp < Date.now()) { console.warn("[phone] rejected stream with missing or expired key"); return hangup("bad key"); }
+      const key = ev.start?.customParameters?.key, grant = key ? streamKeys.get(key) : undefined;
+      if (!grant || grant.expires < Date.now()) { console.warn("[phone] rejected stream with missing or expired key"); return hangup("bad key"); }
       streamKeys.delete(key);
+      outbound = grant.outbound;
       streamSid = ev.start.streamSid;
       console.log("[phone] call started");
       connectGemini(true);

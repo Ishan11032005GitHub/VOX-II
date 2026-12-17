@@ -169,6 +169,8 @@ html:has(.admin),html:has(.admin) body,html:has(.admin) #root{overflow:auto;heig
 .admin-docs strong{font-size:13px;overflow-wrap:anywhere}.admin-docs small{font-size:11px;color:var(--muted)}
 .admin-phone{display:flex;align-items:center;gap:12px;padding:12px;border-radius:12px;background:var(--panel-2)}
 .admin-phone div{display:flex;flex-direction:column;gap:2px}.admin-phone strong{font-size:16px}
+.admin-outbound{display:flex;flex-direction:column;gap:10px;margin-top:4px;padding-top:16px;border-top:1px solid var(--line)}
+.admin-outbound h3{margin:0;font-size:15px}
 .admin-steps{margin:0;padding-left:20px;font-size:13px;line-height:1.7;color:#cdd1e0}
 .admin-steps code{font-size:12px;background:#0a0d17;padding:2px 6px;border-radius:6px;overflow-wrap:anywhere}
 .admin-warn{margin:0;color:#ffb3c0;font-size:12px}

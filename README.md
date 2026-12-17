@@ -10,6 +10,7 @@ VOX II is a company voice agent built on VOX (Gemini Live). The company decides 
   - upload the dataset: `.txt`, `.md`, `.csv`, `.tsv`, `.json` or `.pdf`, up to 8 MB each. Small datasets go straight into the agent's context; large ones are searched per question (BM25) through the `search_knowledge` tool. Re-uploading a file with the same name replaces it.
   - turn live news, group calls and the phone line on or off
 - **Own phone number** through Twilio. Calls are bridged server-side to Gemini Live (`/twilio/voice` webhook plus `/twilio/stream` media WebSocket), using the same agent, purpose and dataset. Phone audio is converted between 8 kHz mu-law and Gemini's PCM. Barge-in works, and nothing is recorded or transcribed.
+- **Outbound agent calls** from the admin console. Enter any valid international E.164 number and a call objective, confirm the chargeable action, and the selected company agent places the call from the Twilio number, introduces itself and handles the conversation.
 - The website uses the company's agent automatically, and shows the company name and phone number in the header.
 
 ## Setup
@@ -22,8 +23,10 @@ VOX II is a company voice agent built on VOX (Gemini Live). The company decides 
 
 1. Create a Twilio account and buy a voice-capable number (Console → Phone Numbers → Buy a number). Indian numbers need regulatory documents; a US or UK number works for testing.
 2. On that number, under **Voice configuration**, set "A call comes in" to **Webhook**, method **HTTP POST**, URL `https://<your-app>/twilio/voice`.
-3. Set `TWILIO_AUTH_TOKEN` (Console → Account info), `TWILIO_PHONE_NUMBER` and `PUBLIC_URL` (your app's https URL), then redeploy.
+3. Set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` (Console → Account info), `TWILIO_PHONE_NUMBER` and `PUBLIC_URL` (your app's https URL), then redeploy.
 4. Call the number. The admin console shows the number and how many calls are active.
+
+To place an outbound call, open the admin console, enter the destination with its country code (for example `+919876543210`), describe the purpose, and confirm **Call now**. Twilio charges and its geographic permissions apply. Outbound calls are authenticated, rate-limited to 10 per hour, and cannot be placed with local short codes or numbers missing a country code.
 
 Every webhook is checked against Twilio's signature, and each media stream needs a one-time key from that webhook, so nobody else can open a call on your Gemini key. Limits: `PHONE_MAX_CALL_MINUTES` (default 15) and `PHONE_MAX_CONCURRENT_CALLS` (default 5).
 
